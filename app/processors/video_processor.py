@@ -3865,6 +3865,7 @@ class VideoProcessor(QObject):
                         owner=self,
                     )
                     output_committed = True
+                    self.recording_output_saved = True
                     final_output_duration = VideoProcessor._run_blocking_off_gui(
                         lambda: self._probe_video_duration(final_file_path),
                         owner=self,
@@ -3921,6 +3922,7 @@ class VideoProcessor(QObject):
                             owner=self,
                         ):
                             output_committed = True
+                            self.recording_output_saved = True
                             print(
                                 f"[INFO] --- Video-only fallback succeeded: {final_file_path} ---"
                             )

@@ -3959,7 +3959,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             self._faces_list_offset_container.layout().addWidget(self.targetFacesList)
             self.gridLayout_2.addWidget(self._faces_list_offset_container, 1, 1, 1, 1)
         else:
-            self.gridLayout_2.addWidget(self.targetFacesList, 1, 1, 1, 1)
+            self.horizontalLayout_4.insertWidget(1, self.targetFacesList)
 
         btns = [
             self.findTargetFacesButton,
