@@ -2052,6 +2052,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         self.gpu_id = gpu_id
         self._trt_startup_audit_done = False
         self.setupUi(self)
+        self.jobQueueList.clear()
         self._base_window_title = self.windowTitle()
         self.initialize_variables()
         self._apply_runtime_window_title()
