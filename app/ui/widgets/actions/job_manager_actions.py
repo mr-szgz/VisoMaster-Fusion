@@ -29,6 +29,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QMessageBox
 from send2trash import send2trash
+from app.settings import settings_group
 
 import app.helpers.miscellaneous as misc_helpers
 from app.helpers.typing_helper import MarkerTypes, ParametersTypes
@@ -739,6 +740,8 @@ def _load_job_controls_and_state(
         sanitized_control.pop(key, None)
     # Keep the provider that actually initialized the loaders, including a platform fallback.
     sanitized_control.pop("ProvidersPrioritySelection", None)
+    if is_batch_load:
+        sanitized_control["KeepControlsToggle"] = main_window.control["KeepControlsToggle"]
     main_window.control.update(sanitized_control)
 
     # Ensure AutoSwap is off after loading a job
@@ -1865,6 +1868,13 @@ def setup_job_manager_ui(main_window: "MainWindow"):
             QtWidgets.QAbstractItemView.ExtendedSelection
         )
 
+    label_combo = main_window.jobListLabelTemplateComboBox
+    label_settings = settings_group("UI/JobManager", label_combo)
+    label_key = "labelTemplate"
+    if label_settings.contains(label_key):
+        label_combo.setCurrentText(label_settings.value(label_key, type=str))
+    label_combo.currentTextChanged.connect(partial(label_settings.setValue, label_key))
+
     # Connect signals to slots
     connect_job_manager_signals(main_window)
 
@@ -2311,7 +2321,7 @@ def load_job_settings(main_window: "MainWindow", job_data: dict):
             job_data["restore_selected_face"] if "restore_selected_face" in job_data
             else job_data["control"]["ClusterOutputBySourceToggle"]
         )
-        if main_window.target_faces and (restoring or restore_selected_face):
+        if main_window.target_faces and (restoring or restore_selected_face or main_window.control["KeepControlsToggle"]):
             saved_face_id = job_data.get("selected_target_face_id")
             if (
                 restoring
@@ -2331,6 +2341,10 @@ def load_job_settings(main_window: "MainWindow", job_data: dict):
             main_window.cur_selected_target_face_button = selected_face_button
             if selected_face_button is not None:
                 selected_face_button.setChecked(True)
+            if main_window.control["KeepControlsToggle"]:
+                main_window.current_widget_parameters = main_window.parameters[
+                    selected_face_id
+                ].copy()
 
         # 3. Load controls/state.
         _load_job_controls_and_state(
@@ -2498,6 +2512,12 @@ def handle_batch_completion(main_window: "MainWindow"):
     batch_succeeded = main_window.job_processor.batch_succeeded
     main_window.video_processor.processing_started_signal.disconnect(
         main_window.job_progress_dialog.processing_started
+    )
+    main_window.video_processor.frame_processed_signal.disconnect(
+        main_window.job_progress_dialog.frame_processed
+    )
+    main_window.video_processor.processing_stopped_signal.disconnect(
+        main_window.job_progress_dialog.processing_stopped
     )
     main_window.job_progress_dialog.finish()
 
@@ -2802,12 +2822,17 @@ def start_job_processor(
     dialog.stop_after_completion_checkbox.toggled.connect(
         main_window.job_processor.set_stop_after_current
     )
+    main_window.job_processor.set_stop_after_current(
+        dialog.stop_after_completion_checkbox.isChecked()
+    )
     main_window.job_processor.queue_ready_signal.connect(dialog.queue_ready)
     main_window.job_processor.job_started_signal.connect(dialog.job_started)
     main_window.job_processor.job_completed_signal.connect(dialog.job_completed)
     main_window.job_processor.job_skipped_signal.connect(dialog.job_skipped)
     main_window.job_processor.job_failed_signal.connect(dialog.job_failed)
     main_window.video_processor.processing_started_signal.connect(dialog.processing_started)
+    main_window.video_processor.frame_processed_signal.connect(dialog.frame_processed)
+    main_window.video_processor.processing_stopped_signal.connect(dialog.processing_stopped)
 
     # Connect signals from the worker thread to slots in the main thread
     # Connect signals for new batch-loading process
@@ -3042,9 +3067,13 @@ class JobProcessor(QThread):
             except Exception as e:
                 print(f"[WARN] Error while stopping active processing for cancel: {e}")
 
-    def request_skip(self):
+    def request_skip(self, save_partial: bool):
         self.skip_requested_event.set()
-        self.main_window.video_processor.stop_processing()
+        processor = self.main_window.video_processor
+        if save_partial and processor.recording:
+            processor._finalize_default_style_recording()
+        elif processor.processing or processor.is_processing_segments:
+            processor.stop_processing()
 
     def request_stop(self):
         self.batch_stopped = True
