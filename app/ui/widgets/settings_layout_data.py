@@ -5,16 +5,6 @@ import cv2
 from app.processors.utils import platform_support
 from app.ui.widgets.actions import control_actions
 
-JOB_LIST_ITEM_LABEL_TPL = (
-    '{job_name} ({embedding_names}) {duration_text}',
-    '{job_name} ({duration_text}) {embedding_names}',
-    '{embedding_names} ({duration_text}) {job_name}',
-    '{embedding_names} ({frames_length}) {job_name}',
-    '{duration_text} {job_name}',
-    '{frames_length} {job_name}',
-    '{frames_length} ({embedding_names}) {job_name}'
-)
-
 SETTINGS_LAYOUT_DATA: Any = {
     "Face Detailer": {
         "FaceDetailerEnableToggle": {
@@ -322,15 +312,6 @@ SETTINGS_LAYOUT_DATA: Any = {
             "default": False,
             "help": "Save processed output into a subfolder named after the selected merged embedding.",
         },
-        "JobListLabelTemplateSelection": {
-            "level": 1,
-            "label": "Job List Label Template",
-            "options": JOB_LIST_ITEM_LABEL_TPL,
-            "default": JOB_LIST_ITEM_LABEL_TPL[0],
-            "help": "Choose how job names, embedding names, durations, and frame counts appear in the job list.",
-            "exec_function": control_actions.change_job_list_label_template,
-            "exec_function_args": [],
-        },
     },
     "Video Playback Settings": {
         "PyNvVideoCodecDecodeToggle": {
@@ -458,7 +439,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "level": 1,
             "label": "Hardware GPU Video Encoding",
             "default": True,
-            "help": "Encode recordings directly from GPU VRAM using optional NVIDIA PyNvVideoCodec (NVENC), bypassing GPU→CPU raw-frame copies and FFmpeg stdin piping. Automatically falls back to FFmpeg if PyNvVideoCodec is not installed, for HDR encoding, or on unsupported GPUs/systems.",
+            "help": "Encode recordings directly from GPU VRAM using optional NVIDIA PyNvVideoCodec (NVENC), bypassing GPUâ†’CPU raw-frame copies and FFmpeg stdin piping. Automatically falls back to FFmpeg if PyNvVideoCodec is not installed, for HDR encoding, or on unsupported GPUs/systems.",
         },
         "HDREncodeToggle": {
             "level": 1,
@@ -502,7 +483,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "default": "p5",
             "parentToggle": "FFMpegOptionsToggle",
             "requiredToggleValue": True,
-            "help": "NVENC preset used by PyNvVideoCodec (and FFmpeg NVENC fallback): P1 = faster / lower quality → P7 = slower / higher quality. Default = P5.",
+            "help": "NVENC preset used by PyNvVideoCodec (and FFmpeg NVENC fallback): P1 = faster / lower quality â†’ P7 = slower / higher quality. Default = P5.",
         },
         "FFPresetsHDRSelection": {
             "level": 2,
@@ -520,7 +501,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "default": "slow",
             "parentToggle": "FFMpegOptionsToggle",
             "requiredToggleValue": True,
-            "help": "CPU libx265 preset used when HDR Encoding is enabled. Ultrafast = faster / lower quality → Veryslow = slower / higher quality. Default = Slow.",
+            "help": "CPU libx265 preset used when HDR Encoding is enabled. Ultrafast = faster / lower quality â†’ Veryslow = slower / higher quality. Default = Slow.",
         },
         "FFQualitySlider": {
             "level": 2,
@@ -596,7 +577,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "label": "Enable VR Mode",
             "default": False,
             "exec_function": control_actions.handle_vr_mode_toggle_change,
-            "help": "Enable VR mode. This will treat the input video as spherical VR footage and apply face swapping within undistorted perspective crops. Set the projection and coverage below to match your video — the defaults are standard VR180.",
+            "help": "Enable VR mode. This will treat the input video as spherical VR footage and apply face swapping within undistorted perspective crops. Set the projection and coverage below to match your video â€” the defaults are standard VR180.",
         },
         "VR180EyeModeSelection": {
             "level": 2,
@@ -612,7 +593,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "label": "VR Projection",
             "options": ["Equirectangular", "Fisheye (equidistant)"],
             "default": "Equirectangular",
-            "help": "How each eye's view is stored in the video frame. 'Equirectangular' is a latitude/longitude grid — the usual output of stitching tools such as Mistika VR or Canon EOS VR Utility, and correct for standard VR180. 'Fisheye (equidistant)' is a circular lens image where distance from the centre is proportional to the angle from the lens axis — used by 200° lens formats (MKX200, VRCA220, Fisheye190) and typical of unstitched single-lens-per-eye footage. Picking the wrong one makes swapped faces land in visibly the wrong place, so if crops look misaligned, try the other.",
+            "help": "How each eye's view is stored in the video frame. 'Equirectangular' is a latitude/longitude grid â€” the usual output of stitching tools such as Mistika VR or Canon EOS VR Utility, and correct for standard VR180. 'Fisheye (equidistant)' is a circular lens image where distance from the centre is proportional to the angle from the lens axis â€” used by 200Â° lens formats (MKX200, VRCA220, Fisheye190) and typical of unstitched single-lens-per-eye footage. Picking the wrong one makes swapped faces land in visibly the wrong place, so if crops look misaligned, try the other.",
             "parentToggle": "VR180ModeEnableToggle",
             "requiredToggleValue": True,
         },
@@ -623,7 +604,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "max_value": "360",
             "default": "180",
             "step": 5,
-            "help": "How many degrees of the sphere ONE eye's view covers horizontally. 180 = standard VR180 (the default, and identical to previous versions). 200 = 200° lens content such as MKX200. Use lower values for narrower footage, and 360 together with 'Single Eye' for a full monoscopic panorama. Vertical coverage is derived from this and the frame's aspect ratio, assuming square angular pixels, and is capped at 180° for equirectangular content. This is the coverage of the VIDEO, not the field of view you view it at — if your player recommends '110-150 FOV', that is a viewing zoom and does not necessarily mean the file covers 110-150°.",
+            "help": "How many degrees of the sphere ONE eye's view covers horizontally. 180 = standard VR180 (the default, and identical to previous versions). 200 = 200Â° lens content such as MKX200. Use lower values for narrower footage, and 360 together with 'Single Eye' for a full monoscopic panorama. Vertical coverage is derived from this and the frame's aspect ratio, assuming square angular pixels, and is capped at 180Â° for equirectangular content. This is the coverage of the VIDEO, not the field of view you view it at â€” if your player recommends '110-150 FOV', that is a viewing zoom and does not necessarily mean the file covers 110-150Â°.",
             "parentToggle": "VR180ModeEnableToggle",
             "requiredToggleValue": True,
         },
@@ -646,7 +627,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "max_value": "150",
             "default": "120",
             "step": 5,
-            "help": "Maximum field-of-view for per-face perspective crops. Increase for close-up or near-camera faces (previously hard-capped at 100°). Default: 120°.",
+            "help": "Maximum field-of-view for per-face perspective crops. Increase for close-up or near-camera faces (previously hard-capped at 100Â°). Default: 120Â°.",
             "parentToggle": "VR180ModeEnableToggle",
             "requiredToggleValue": True,
         },
@@ -957,7 +938,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "step": 5,
             "parentToggle": "FaceTrackingEnableToggle",
             "requiredToggleValue": True,
-            "help": "Minimum detection confidence to enter the high-confidence tracking pool (value ÷ 100). Lower values track more faces but may include false positives. Changing this resets the tracker.",
+            "help": "Minimum detection confidence to enter the high-confidence tracking pool (value Ã· 100). Lower values track more faces but may include false positives. Changing this resets the tracker.",
             "exec_function": control_actions.handle_face_detector_tracking_reset,
             "exec_function_args": [],
         },
@@ -970,7 +951,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "step": 5,
             "parentToggle": "FaceTrackingEnableToggle",
             "requiredToggleValue": True,
-            "help": "Maximum matching distance (1 - IoU * score) for associating detections to existing tracks (value ÷ 100). Lower values require stricter overlap; higher values allow looser matching across frames. Default: 80. Changing this resets the tracker.",
+            "help": "Maximum matching distance (1 - IoU * score) for associating detections to existing tracks (value Ã· 100). Lower values require stricter overlap; higher values allow looser matching across frames. Default: 80. Changing this resets the tracker.",
             "exec_function": control_actions.handle_face_detector_tracking_reset,
             "exec_function_args": [],
         },
@@ -1147,7 +1128,7 @@ SETTINGS_LAYOUT_DATA: Any = {
             "level": 1,
             "label": "Turn OFF warning messages",
             "default": False,
-            "help": "When enabled, clearing all target media, input faces or embeddings will not show confirmation prompts. ⚠ It will also not prompt when DELETING files.",
+            "help": "When enabled, clearing all target media, input faces or embeddings will not show confirmation prompts. âš  It will also not prompt when DELETING files.",
         },
         "EnableMediaToastToggle": {
             "level": 1,

@@ -51,13 +51,6 @@ def handle_detector_setting_change(
     _reset_sequential_detector(main_window)
 
 
-def change_job_list_label_template(main_window: "MainWindow", value: str) -> None:
-    job_list = main_window.jobQueueList
-    items = [job_list.item(index) for index in range(job_list.count())]
-    for item in items:
-        item.setText(item.to_label(value))
-
-
 def handle_face_detector_tracking_reset(main_window: "MainWindow", value: bool) -> None:
     """Resets the tracker instance when tracking is toggled or media changes."""
     if not _reset_sequential_detector(main_window):

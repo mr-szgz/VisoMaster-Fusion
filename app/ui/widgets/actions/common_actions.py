@@ -2,6 +2,7 @@ import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional, cast
+from functools import wraps
 
 import cv2
 import numpy as np
@@ -45,7 +46,19 @@ def _get_all_control_widget_options() -> dict:
     return _ALL_CONTROL_WIDGET_OPTIONS
 
 
+def suppress_batch_notifications(display):
+    @wraps(display)
+    def show(main_window, *args, **kwargs):
+        if any(checkbox.isChecked() for checkbox in main_window.findChildren(
+            QtWidgets.QCheckBox, "suppressBatchNotificationsCheckbox"
+        )):
+            return
+        return display(main_window, *args, **kwargs)
+    return show
+
+
 @QtCore.Slot(str, str, QtWidgets.QWidget)
+@suppress_batch_notifications
 def create_and_show_messagebox(
     main_window: "MainWindow",
     window_title: str,
@@ -60,6 +73,7 @@ def create_and_show_messagebox(
     messagebox.exec_()
 
 
+@suppress_batch_notifications
 def create_and_show_toast_message(
     main_window: "MainWindow", title: str, message: str, style_type="information"
 ):
