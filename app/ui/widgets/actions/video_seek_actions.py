@@ -711,6 +711,7 @@ class ThumbnailTrackWidget(QtWidgets.QWidget):
         if vp.file_type != "video" or not vp.media_path or vp.max_frame_number <= 0:
             self._retire_active_worker()
             self._clear_thumbnail_cache()
+            self.expected_intervals.clear()
             self.current_media_path = None  # Reset tracker
             self.update()
             return
@@ -828,8 +829,12 @@ class ThumbnailTrackWidget(QtWidgets.QWidget):
 
     @QtCore.Slot(int, QtGui.QImage)
     def on_thumbnail_ready(self, frame_num, q_image):
-        sender = self.sender()
-        if sender is not None and sender is not self.worker:
+        if (
+            self.worker is None
+            or self.sender() is not self.worker
+            or self.worker.media_path != self.main_window.video_processor.media_path
+            or frame_num not in self.expected_intervals
+        ):
             return
         # Convert the thread-safe QImage back to a GUI-friendly QPixmap
         is_new = frame_num not in self.thumbnail_cache
