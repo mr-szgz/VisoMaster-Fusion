@@ -49,7 +49,7 @@ def _get_all_control_widget_options() -> dict:
 def suppress_batch_notifications(display):
     @wraps(display)
     def show(main_window, *args, **kwargs):
-        if any(checkbox.isChecked() for checkbox in main_window.findChildren(
+        if main_window.is_batch_processing and any(checkbox.isChecked() for checkbox in main_window.findChildren(
             QtWidgets.QCheckBox, "suppressBatchNotificationsCheckbox"
         )):
             return
