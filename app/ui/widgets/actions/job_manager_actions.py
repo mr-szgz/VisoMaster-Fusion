@@ -1825,7 +1825,7 @@ def update_job_manager_buttons(main_window: "MainWindow"):
 def stop_processing_jobs(main_window: "MainWindow"):
     """Save the current output and stop the active job queue."""
     main_window.job_progress_dialog.stopping()
-    main_window.job_processor.request_stop()
+    main_window.job_processor.run_ui_operation(main_window.job_processor.request_stop)
     update_job_manager_buttons(main_window)
 
 
@@ -1833,7 +1833,8 @@ def cancel_processing_jobs(main_window: "MainWindow"):
     """Interrupt the active job queue without saving current output."""
     main_window.job_progress_dialog.stopping()
     main_window.job_progress_dialog.status_label.setText("Cancelling job processing…")
-    main_window.job_processor.request_cancel(
+    main_window.job_processor.run_ui_operation(
+        main_window.job_processor.request_cancel,
         "Cancelled by user via Cancel button."
     )
     update_job_manager_buttons(main_window)
@@ -2583,6 +2584,9 @@ def handle_batch_completion(main_window: "MainWindow"):
 
     if not main_window.job_processor:
         return
+    if main_window.job_processor.ui_operation_depth:
+        main_window.job_processor.batch_completion_pending = True
+        return
 
     batch_succeeded = main_window.job_processor.batch_succeeded
     main_window.video_processor.processing_started_signal.disconnect(
@@ -2598,126 +2602,128 @@ def handle_batch_completion(main_window: "MainWindow"):
 
     print(f"[INFO] Batch finished (Success: {batch_succeeded}).")
 
-    # --- Restore Workspace from Snapshot ---
-    snapshot_ref = getattr(main_window, "workspace_snapshot_before_batch", None)
-    if snapshot_ref:
-        print("[INFO] Found workspace snapshot. Restoring...")
-        snapshot_file_path: str | None = None
-        try:
-            if isinstance(snapshot_ref, (str, os.PathLike)):
-                snapshot_file_path = str(snapshot_ref)
-                with open(snapshot_file_path, "r", encoding="utf-8") as f:
-                    snapshot_data = json.load(f)
-            else:
-                # Dict fallback for callers/tests setting an in-memory snapshot directly
-                snapshot_data = snapshot_ref
-            _restore_workspace_from_snapshot(main_window, snapshot_data)
-        except Exception as e:
-            print(f"[ERROR] Critical error during workspace restore: {e}")
-            traceback.print_exc()
-            QMessageBox.critical(
-                main_window,
-                "Restore Error",
-                f"Failed to restore workspace: {e}\n"
-                "The UI may be in an unstable state. Please restart.",
-            )
-        finally:
-            main_window.workspace_snapshot_before_batch = None  # Clear snapshot
-            if snapshot_file_path:
-                try:
-                    os.unlink(snapshot_file_path)
-                except OSError:
-                    pass
-            print("[INFO] Workspace snapshot cleared.")
-    else:
-        print("[WARN] No workspace snapshot found. UI will remain in its last state.")
-        # (Fallback) Just refresh VRAM, as we can't restore or reset
-        common_widget_actions.update_gpu_memory_progressbar(main_window)
-
-    main_window.job_progress_dialog.show_result(
-        main_window.job_processor,
-        "Process All" if main_window.job_processing_button is main_window.buttonProcessAll
-        else "Process Selected",
-    )
-    # Clean up the job processor to prevent "zombie listeners" and QThread UAF (H-27)
-    job_proc = main_window.job_processor
-    if job_proc:
-        print("[INFO] Disconnecting JobProcessor signals...")
-        for sig_name, slot_name in (
-            ("processing_started_signal", "handle_processing_started"),
-            ("processing_stopped_signal", "handle_processing_stopped"),
-            ("processing_heartbeat_signal", "handle_processing_heartbeat"),
-        ):
-            sig = getattr(main_window.video_processor, sig_name, None)
-            slot = getattr(job_proc, slot_name, None)
-            if sig is not None and slot is not None:
-                try:
-                    sig.disconnect(slot)
-                except (RuntimeError, TypeError) as e:
-                    print(
-                        f"[WARN] Error disconnecting {sig_name} (expected if already disconnected): {e}"
-                    )
-                except Exception as e:
-                    print(f"[ERROR] Unexpected error disconnecting {sig_name}: {e}")
-
-        for own_sig_name in (
-            "load_master_assets_signal",
-            "load_job_settings_signal",
-            "clear_job_settings_signal",
-            "stop_processing_signal",
-            "job_completed_signal",
-            "all_jobs_done_signal",
-            "job_failed_signal",
-        ):
-            own_sig = getattr(job_proc, own_sig_name, None)
-            if own_sig is not None and hasattr(own_sig, "disconnect"):
-                try:
-                    own_sig.disconnect()
-                except (RuntimeError, TypeError):
-                    pass
-
-        still_running = False
-        if hasattr(job_proc, "isRunning") and job_proc.isRunning():
-            if hasattr(job_proc, "wait"):
-                job_proc.wait(5000)
-            still_running = hasattr(job_proc, "isRunning") and job_proc.isRunning()
-
-        if still_running:
-            print(
-                "[WARN] JobProcessor thread did not finish within 5s; deferring cleanup until finished."
-            )
-            retiring = getattr(main_window, "_retiring_job_processors", None)
-            if retiring is None:
-                retiring = []
-                main_window._retiring_job_processors = retiring
-            retiring.append(job_proc)
+    try:
+        # --- Restore Workspace from Snapshot ---
+        snapshot_ref = getattr(main_window, "workspace_snapshot_before_batch", None)
+        if snapshot_ref:
+            print("[INFO] Found workspace snapshot. Restoring...")
+            snapshot_file_path: str | None = None
             try:
-                job_proc.finished.connect(
-                    lambda _jp=job_proc: (
-                        retiring.remove(_jp) if _jp in retiring else None,
-                        _jp.deleteLater() if hasattr(_jp, "deleteLater") else None,
-                    )
+                if isinstance(snapshot_ref, (str, os.PathLike)):
+                    snapshot_file_path = str(snapshot_ref)
+                    with open(snapshot_file_path, "r", encoding="utf-8") as f:
+                        snapshot_data = json.load(f)
+                else:
+                    # Dict fallback for callers/tests setting an in-memory snapshot directly
+                    snapshot_data = snapshot_ref
+                _restore_workspace_from_snapshot(main_window, snapshot_data)
+            except Exception as e:
+                print(f"[ERROR] Critical error during workspace restore: {e}")
+                traceback.print_exc()
+                QMessageBox.critical(
+                    main_window,
+                    "Restore Error",
+                    f"Failed to restore workspace: {e}\n"
+                    "The UI may be in an unstable state. Please restart.",
                 )
-            except Exception:
-                pass
-        elif hasattr(job_proc, "deleteLater"):
-            try:
-                job_proc.deleteLater()
-            except Exception:
-                pass
+            finally:
+                main_window.workspace_snapshot_before_batch = None  # Clear snapshot
+                if snapshot_file_path:
+                    try:
+                        os.unlink(snapshot_file_path)
+                    except OSError:
+                        pass
+                print("[INFO] Workspace snapshot cleared.")
+        else:
+            print("[WARN] No workspace snapshot found. UI will remain in its last state.")
+            # (Fallback) Just refresh VRAM, as we can't restore or reset
+            common_widget_actions.update_gpu_memory_progressbar(main_window)
 
-        main_window.job_processor = None
-        print("[INFO] JobProcessor cleaned up.")
+        main_window.job_progress_dialog.show_result(
+            main_window.job_processor,
+            "Process All" if main_window.job_processing_button is main_window.buttonProcessAll
+            else "Process Selected",
+        )
+    finally:
+        # Clean up the job processor to prevent "zombie listeners" and QThread UAF (H-27)
+        job_proc = main_window.job_processor
+        if job_proc:
+            print("[INFO] Disconnecting JobProcessor signals...")
+            for sig_name, slot_name in (
+                ("processing_started_signal", "handle_processing_started"),
+                ("processing_stopped_signal", "handle_processing_stopped"),
+                ("processing_heartbeat_signal", "handle_processing_heartbeat"),
+            ):
+                sig = getattr(main_window.video_processor, sig_name, None)
+                slot = getattr(job_proc, slot_name, None)
+                if sig is not None and slot is not None:
+                    try:
+                        sig.disconnect(slot)
+                    except (RuntimeError, TypeError) as e:
+                        print(
+                            f"[WARN] Error disconnecting {sig_name} (expected if already disconnected): {e}"
+                        )
+                    except Exception as e:
+                        print(f"[ERROR] Unexpected error disconnecting {sig_name}: {e}")
 
-    main_window.job_processing_button.setChecked(False)
-    main_window.job_processing_button.setCheckable(False)
-    main_window.job_processing_button.setToolTip("")
-    main_window.buttonProcessAll.setText("Process All")
-    main_window.buttonProcessSelected.setText("Process Selected")
-    main_window.job_progress_dialog.deleteLater()
-    main_window.job_progress_dialog = None
-    main_window.job_processing_button = None
-    update_job_manager_buttons(main_window)
+            for own_sig_name in (
+                "load_master_assets_signal",
+                "load_job_settings_signal",
+                "clear_job_settings_signal",
+                "stop_processing_signal",
+                "job_completed_signal",
+                "all_jobs_done_signal",
+                "job_failed_signal",
+            ):
+                own_sig = getattr(job_proc, own_sig_name, None)
+                if own_sig is not None and hasattr(own_sig, "disconnect"):
+                    try:
+                        own_sig.disconnect()
+                    except (RuntimeError, TypeError):
+                        pass
+
+            still_running = False
+            if hasattr(job_proc, "isRunning") and job_proc.isRunning():
+                if hasattr(job_proc, "wait"):
+                    job_proc.wait(5000)
+                still_running = hasattr(job_proc, "isRunning") and job_proc.isRunning()
+
+            if still_running:
+                print(
+                    "[WARN] JobProcessor thread did not finish within 5s; deferring cleanup until finished."
+                )
+                retiring = getattr(main_window, "_retiring_job_processors", None)
+                if retiring is None:
+                    retiring = []
+                    main_window._retiring_job_processors = retiring
+                retiring.append(job_proc)
+                try:
+                    job_proc.finished.connect(
+                        lambda _jp=job_proc: (
+                            retiring.remove(_jp) if _jp in retiring else None,
+                            _jp.deleteLater() if hasattr(_jp, "deleteLater") else None,
+                        )
+                    )
+                except Exception:
+                    pass
+            elif hasattr(job_proc, "deleteLater"):
+                try:
+                    job_proc.deleteLater()
+                except Exception:
+                    pass
+
+            main_window.job_processor = None
+            print("[INFO] JobProcessor cleaned up.")
+
+        main_window.job_processing_button.setChecked(False)
+        main_window.job_processing_button.setCheckable(False)
+        main_window.job_processing_button.setToolTip("")
+        main_window.buttonProcessAll.setText("Process All")
+        main_window.buttonProcessSelected.setText("Process Selected")
+        main_window.job_progress_dialog.deleteLater()
+        main_window.job_progress_dialog = None
+        main_window.job_processing_button = None
+        update_job_manager_buttons(main_window)
 
 
 # --- Job Processing Thread ---
@@ -2893,7 +2899,9 @@ def start_job_processor(
     )
     dialog.stopRequested.connect(lambda: stop_processing_jobs(main_window))
     dialog.cancelRequested.connect(lambda: cancel_processing_jobs(main_window))
-    dialog.skipRequested.connect(main_window.job_processor.request_skip)
+    dialog.skipRequested.connect(
+        lambda save: main_window.job_processor.run_ui_operation(main_window.job_processor.request_skip, save)
+    )
     dialog.stop_after_completion_checkbox.toggled.connect(
         main_window.job_processor.set_stop_after_current
     )
@@ -2910,15 +2918,16 @@ def start_job_processor(
     main_window.video_processor.processing_stopped_signal.connect(dialog.processing_stopped)
 
     # Connect signals from the worker thread to slots in the main thread
-    # Connect signals for new batch-loading process
+    # Timed worker waits remain asynchronous. Defer restoration until active
+    # UI operations have returned, including any nested event loops.
     main_window.job_processor.load_master_assets_signal.connect(
-        lambda assets: load_master_assets(main_window, assets)
+        lambda assets: main_window.job_processor.run_ui_operation(load_master_assets, main_window, assets)
     )
     main_window.job_processor.load_job_settings_signal.connect(
-        lambda settings: load_job_settings(main_window, settings)
+        lambda settings: main_window.job_processor.run_ui_operation(load_job_settings, main_window, settings)
     )
     main_window.job_processor.clear_job_settings_signal.connect(
-        lambda: clear_job_settings(main_window)
+        lambda: main_window.job_processor.run_ui_operation(clear_job_settings, main_window)
     )
     main_window.job_processor.stop_processing_signal.connect(
         lambda untoggle: _stop_processing_on_main_thread(main_window, untoggle),
@@ -3034,6 +3043,8 @@ class JobProcessor(QThread):
         )
         self.batch_cancelled = False
         self.batch_stopped = False
+        self.ui_operation_depth = 0
+        self.batch_completion_pending = False
         self.skipped_jobs: list[str] = []  # Store jobs that fail pre-flight checks
         self.master_assets_load_error: str | None = None
         self.job_settings_load_error: str | None = None
@@ -3123,7 +3134,7 @@ class JobProcessor(QThread):
         else:
             print("[INFO] JobProcessor cancellation requested.")
 
-        # Unblock all wait points so run() can exit quickly.
+        # Unblock worker waits; active UI operations still finish before restoration.
         self.master_assets_loaded_event.set()
         self.job_settings_loaded_event.set()
         self.job_settings_cleared_event.set()
@@ -3140,7 +3151,9 @@ class JobProcessor(QThread):
     def request_skip(self, save_partial: bool):
         self.skip_requested_event.set()
         processor = self.main_window.video_processor
-        if save_partial and processor.recording:
+        if save_partial and processor.is_processing_segments:
+            processor.finalize_segment_concatenation()
+        elif save_partial and processor.recording:
             processor._finalize_default_style_recording()
         elif processor.processing or processor.is_processing_segments:
             processor.stop_processing()
@@ -3148,6 +3161,7 @@ class JobProcessor(QThread):
     def request_stop(self):
         self.batch_stopped = True
         self.stop_requested_event.set()
+        self.processing_started_event.set()  # Also wake before queued startup runs.
         video_processor = self.main_window.video_processor
         if video_processor.is_processing_segments:
             video_processor.finalize_segment_concatenation()
@@ -3394,6 +3408,27 @@ class JobProcessor(QThread):
             "Recording threads did not stop; cannot safely start the next job."
         )
 
+    def run_ui_operation(self, operation, *args):
+        self.ui_operation_depth += 1
+        try:
+            return operation(*args)
+        finally:
+            self.ui_operation_depth -= 1
+            if not self.ui_operation_depth and self.batch_completion_pending:
+                self.batch_completion_pending = False
+                handle_batch_completion(self.main_window)
+
+    @Slot()
+    def start_job_recording(self):
+        if self.cancel_requested_event.is_set() or self.stop_requested_event.is_set():
+            return
+        self.main_window.job_manager_initiated_record = True
+        self.run_ui_operation(self.main_window.buttonMediaRecord.setChecked, True)
+
+    @Slot()
+    def stop_job_recording(self):
+        self.run_ui_operation(self.main_window.video_processor.stop_processing)
+
     def _trigger_and_wait_for_processing(self, job_name: str) -> bool:
         """
         Triggers the record button and waits for processing to start and stop.
@@ -3404,20 +3439,14 @@ class JobProcessor(QThread):
         self.processing_started_event.clear()
         self.processing_stopped_event.clear()
 
-        # Mark that this recording was initiated by the Job Manager
-        self.main_window.job_manager_initiated_record = True
-
-        # Check the button safely on the GUI thread (never blindly toggle off an already-checked button)
+        # Record startup participates in the same UI lifecycle as workspace loading.
         QMetaObject.invokeMethod(
-            self.main_window.buttonMediaRecord,
-            "setChecked",
-            Qt.QueuedConnection,
-            Q_ARG(bool, True),
+            self, "start_job_recording", Qt.QueuedConnection
         )
 
         # --- Wait for Processing to Start ---
-        if self.cancel_requested_event.is_set():
-            print("[INFO] Cancel requested before processing start wait.")
+        if self.cancel_requested_event.is_set() or self.stop_requested_event.is_set():
+            print("[INFO] Batch interrupted before processing start wait.")
             return False
 
         # Recovery preparation hashes the workspace and inspects video timestamps
@@ -3428,13 +3457,16 @@ class JobProcessor(QThread):
             else self.JOB_START_TIMEOUT
         )
         if not self.processing_started_event.wait(timeout=start_timeout):
-            if self.cancel_requested_event.is_set():
+            if self.cancel_requested_event.is_set() or self.stop_requested_event.is_set():
                 print("[INFO] Processing start wait interrupted by cancellation.")
                 return False
             error_msg = "Timeout waiting for processing to start signal."
             print(f"[ERROR] {error_msg}")
             self._stop_failed_recording(job_name, error_msg, untoggle=True)
             return False  # Failure
+
+        if self.stop_requested_event.is_set():
+            return False
 
         # --- Wait for Processing to Complete (with Heartbeat Watchdog) ---
         print(
@@ -3500,7 +3532,9 @@ class JobProcessor(QThread):
         processing_error = getattr(
             self.main_window.video_processor, "last_processing_error", None
         )
-        if processing_error and not self.skip_requested_event.is_set():
+        if processing_error and not (
+            self.skip_requested_event.is_set() or self.stop_requested_event.is_set()
+        ):
             self.job_failed_signal.emit(job_name, processing_error)
             return False
 
