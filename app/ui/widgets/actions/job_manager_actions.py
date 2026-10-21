@@ -1532,6 +1532,7 @@ def _serialize_job_data(
     recovery_kv_dir: Path | None = None,
     save_kv_maps: bool = True,
     assigned_kv_only: bool = False,
+    assigned_embeddings_only: bool = False,
 ) -> dict:
     """Serializes all necessary workspace data into a dictionary for saving."""
 
@@ -1577,7 +1578,7 @@ def _serialize_job_data(
             for target in target_faces_data.values()
             for key in target["assigned_merged_embeddings"]
         }
-        if assigned_kv_only
+        if assigned_kv_only or assigned_embeddings_only
         else None
     )
 
@@ -1586,6 +1587,8 @@ def _serialize_job_data(
     for embedding_id, embed_button in list_view_actions.get_all_merged_embeddings(
         main_window
     ).items():
+        if assigned_embeddings_only and embedding_id not in assigned_embeddings:
+            continue
         kv_map_path = None
         kv_map_list = getattr(embed_button, "kv_map_list", None)
         kv_map = getattr(embed_button, "kv_map", None)
@@ -1721,7 +1724,7 @@ def save_job_workspace(
     data_filename = f"{job_name_path}.json"
 
     # Get all workspace data
-    workspace_data = _serialize_job_data(main_window)
+    workspace_data = _serialize_job_data(main_window, assigned_embeddings_only=True)
     for key in video_control_actions.APPLICATION_CONTROL_KEYS | {
         "ForceFragmentedRecordingToggle"
     }:
