@@ -1623,7 +1623,11 @@ class VideoProcessor(QObject):
         self.last_processing_error = reason
         if getattr(self, "_finalizing_depth", 0) > 0:
             return
-        self.stop_processing(refresh_current_frame=False, _from_fatal_error=True)
+        job_processor = getattr(self.main_window, "job_processor", None)
+        if job_processor is None:
+            self.stop_processing(refresh_current_frame=False, _from_fatal_error=True)
+        else:
+            job_processor.run_ui_operation(lambda: self.stop_processing(refresh_current_frame=False, _from_fatal_error=True))
 
     def _export_checkpoint(
         self, checkpoint, output, fps: float, *, allow_partial=False
