@@ -909,7 +909,7 @@ def load_saved_workspace(
             with open(data_filename, "r", encoding="utf-8") as data_file:
                 data = json.load(data_file)
         except (OSError, json.JSONDecodeError) as e:
-            print(f"[ERROR] Failed to read workspace file '{data_filename}': {e}")
+            print(f"[ERROR] Failed to load workspace '{data_filename}': {e}")
             return
         if not isinstance(data, dict):
             print(
