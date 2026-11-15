@@ -302,6 +302,10 @@ def change_theme(main_window: "MainWindow", new_theme):
     elif new_theme == "Monokai":
         _style = get_style_data("monokai.qss", "dark")
 
+    # Batch jobs restore the theme along with their controls. Avoid repolishing
+    # every widget (and invoking Python style callbacks) when it is unchanged.
+    if app.styleSheet() == _style:
+        return
     app.setStyleSheet(_style)
     main_window._vram_high_style_active = None
     common_widget_actions.update_gpu_memory_progressbar(main_window)

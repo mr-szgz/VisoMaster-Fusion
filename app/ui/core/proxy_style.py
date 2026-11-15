@@ -9,7 +9,7 @@ class ProxyStyle(QtWidgets.QProxyStyle):
 
     def styleHint(self, hint, opt=None, widget=None, returnData=None) -> int:
         # Handle our custom hint directly — no super() call needed.
-        if hint == self.StyleHint.SH_Slider_AbsoluteSetButtons:
+        if hint == QtWidgets.QStyle.StyleHint.SH_Slider_AbsoluteSetButtons:
             return Qt.LeftButton.value
         # Guard against re-entrant calls caused by PySide6's virtual dispatch.
         if ProxyStyle._in_style_hint:
@@ -17,7 +17,5 @@ class ProxyStyle(QtWidgets.QProxyStyle):
         ProxyStyle._in_style_hint = True
         try:
             return super().styleHint(hint, opt, widget, returnData)
-        except Exception:
-            return 0
         finally:
             ProxyStyle._in_style_hint = False

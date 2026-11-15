@@ -4446,7 +4446,7 @@ class ProgressDialog(QtWidgets.QProgressDialog):
         self.render_report = QtWidgets.QWidget(self)
         render_metrics = QtWidgets.QFormLayout(self.render_report)
         render_metrics.setContentsMargins(0, 0, 0, 0)
-        for field in ("Total Render:", "Render/m:"):
+        for field in ("Total Render:", "Render/m:", "Render/hr:"):
             label = QtWidgets.QLabel(field, self.render_report)
             value = QtWidgets.QLabel("00:00:00", self.render_report)
             value.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
@@ -4534,6 +4534,9 @@ class ProgressDialog(QtWidgets.QProgressDialog):
         hours, remainder = divmod(int(rendered_per_minute), 3600)
         minutes, seconds = divmod(remainder, 60)
         self.media_report_labels["Render/m:"][1].setText(f"{hours:02}:{minutes:02}:{seconds:02}")
+        hours, remainder = divmod(int(rendered_per_minute * 60), 3600)
+        minutes, seconds = divmod(remainder, 60)
+        self.media_report_labels["Render/hr:"][1].setText(f"{hours:02}:{minutes:02}:{seconds:02}")
 
     @QtCore.Slot()
     def processing_started(self):
