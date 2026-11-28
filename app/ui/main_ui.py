@@ -3709,26 +3709,15 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             found[0].removeWidget(widget)
 
     # ------------------------------------------------------------------
-    # Bottom area: batch buttons (left) + embedding controls (right)
+    # Bottom controls: embedding tools (left) + save/batch buttons (right)
     # ------------------------------------------------------------------
     def _apply_custom_bottom_layout(self):
-        """Save Image | batch button row | embedding tools (+ the '+' button).
-
-        Each group goes back into the grid cell its first widget used to occupy,
-        so the batch buttons sit over the detected-faces list and the embedding
-        tools sit exactly over the embeddings list.
-        """
+        """Split the controls row into embedding tools and right-aligned batch tools."""
         if getattr(self, "_custom_bottom_layout_applied", False):
             return
 
         self.targetFacesList.setMinimumWidth(_FACES_LIST_MIN_WIDTH)
         self.inputEmbeddingsList.setMinimumWidth(_EMBEDDINGS_LIST_MIN_WIDTH)
-
-        # Batch buttons share a row above the detected-faces list.
-        batch_widget = QtWidgets.QWidget(self)
-        batch_layout = QtWidgets.QHBoxLayout(batch_widget)
-        batch_layout.setContentsMargins(0, 0, 0, 0)
-        batch_layout.setSpacing(3)
 
         # Embedding tools occupy one row; search shares the tab header below.
         embed_widget = QtWidgets.QWidget(self)
@@ -3739,17 +3728,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         embed_btn_row.setContentsMargins(0, 0, 0, 0)
         embed_btn_row.setSpacing(3)
 
-        if not self._place_container_at(self.batchImageButton, batch_widget):
-            batch_widget.deleteLater()
-            embed_widget.deleteLater()
-            return
-        if not self._place_container_at(self.inputEmbeddingsSearchBox, embed_widget):
-            embed_widget.deleteLater()
-            return
-
         for w in (
-            self.batchImageButton,
-            self.batchallImageButton,
             self.inputEmbeddingsSearchBox,
             self.openEditorButton,
             self.openEmbeddingButton,
@@ -3757,14 +3736,6 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             self.saveEmbeddingAsButton,
         ):
             self._detach_from_layout(w)
-
-        batch_layout.addWidget(self.batchImageButton)
-        batch_layout.addWidget(self.batchallImageButton)
-        batch_layout.addStretch()
-        for button in (self.batchImageButton, self.batchallImageButton):
-            policy = button.sizePolicy()
-            policy.setHorizontalPolicy(QtWidgets.QSizePolicy.Policy.Fixed)
-            button.setSizePolicy(policy)
 
         self.inputEmbeddingsSearchBox.setMaximumWidth(_EMBEDDINGS_SEARCH_MAX_WIDTH)
         search = self.inputEmbeddingsSearchBox
@@ -3799,20 +3770,32 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         )
         search.show()
 
-        # Save Image keeps its own cell, centered next to the batch buttons.
-        save_loc = self._find_widget_layout(self.saveImageButton)
-        if save_loc is not None:
-            save_loc[0].setAlignment(
-                self.saveImageButton,
-                QtCore.Qt.AlignmentFlag.AlignLeft
-                | QtCore.Qt.AlignmentFlag.AlignVCenter,
-            )
+        # Reuse the original four-button grid in the right half of row 0.
+        self.gridLayout_2.removeItem(self.horizontalLayout_3)
+        self.gridLayout_2.removeItem(self.gridLayout)
 
-        # Tighten spacing around the groups.
-        for anchor in (batch_widget, embed_widget):
-            loc = self._find_widget_layout(anchor)
-            if loc is not None:
-                loc[0].setSpacing(4)
+        controls_widget = QtWidgets.QWidget(self.facesPanelGroupBox)
+        controls_layout = QtWidgets.QHBoxLayout(controls_widget)
+        controls_layout.setContentsMargins(0, 0, 0, 0)
+        controls_layout.setSpacing(12)
+
+        batch_widget = QtWidgets.QWidget(controls_widget)
+        batch_layout = QtWidgets.QHBoxLayout(batch_widget)
+        batch_layout.setContentsMargins(0, 0, 0, 0)
+        batch_layout.setSpacing(0)
+
+        self.gridLayout.setContentsMargins(0, 0, 0, 0)
+        self.gridLayout.setSpacing(4)
+        batch_layout.addStretch(1)
+        batch_layout.addLayout(self.gridLayout)
+        batch_layout.setAlignment(
+            self.gridLayout, QtCore.Qt.AlignmentFlag.AlignVCenter
+        )
+
+        controls_layout.addWidget(embed_widget, 1)
+        controls_layout.addWidget(batch_widget, 1)
+        # Share the embeddings column so the leading space follows the faces columns.
+        self.gridLayout_2.addWidget(controls_widget, 0, 2, 1, 1)
         self.gridLayout_2.setVerticalSpacing(2)
 
         self._custom_bottom_layout_applied = True
