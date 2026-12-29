@@ -1627,7 +1627,7 @@ class VideoProcessor(QObject):
         if job_processor is None:
             self.stop_processing(refresh_current_frame=False, _from_fatal_error=True)
         else:
-            job_processor.run_ui_operation(lambda: self.stop_processing(refresh_current_frame=False, _from_fatal_error=True))
+            job_processor.stop_job_recording()
 
     def _export_checkpoint(
         self, checkpoint, output, fps: float, *, allow_partial=False
@@ -3504,6 +3504,7 @@ class VideoProcessor(QObject):
                     allow_partial=incomplete_input or tail_export,
                 )
                 output_committed = True
+                self.recording_output_saved = True
                 if tail_export:
                     self.last_recording_incomplete = True
                 retain_recording_checkpoint = incomplete_input

@@ -70,6 +70,7 @@ def test_live_parameter_edits_survive_job_load_without_replacing_other_settings(
         assert slider.value() == 200
         assert dialog.parameter_overrides == {"StrengthAmountSlider": 200}
         slider.line_edit.setText("175")  # Latest edit wins through real widget signals.
+        slider.line_edit.editingFinished.emit()
         edit("SwapModelSelection", "GhostFace-v1")
         window._batch_update_in_progress = True
         edit("StrengthAmountSlider", 200)  # Programmatic restore must not be captured.
@@ -107,7 +108,7 @@ def test_live_parameter_edits_survive_job_load_without_replacing_other_settings(
                              for key, face in data["target_faces_data"].items()}
             mw.target_faces = {key: MagicMock() for key in mw.parameters}
 
-        def load_controls(mw, data, is_batch_load):
+        def load_controls(mw, data, is_batch_load, *, preserve_auto_swap):
             stages.append("controls")
             assert is_batch_load
             assert data["control"] == original["control"]
@@ -161,7 +162,7 @@ def test_live_parameter_edits_survive_job_load_without_replacing_other_settings(
             ))
             stack.enter_context(patch.object(
                 job_manager_actions, "_load_job_controls_and_state",
-                lambda mw, data, is_batch_load: common_actions.set_widgets_values_using_face_id_parameters(mw),
+                lambda mw, data, is_batch_load, *, preserve_auto_swap: common_actions.set_widgets_values_using_face_id_parameters(mw),
             ))
             for name in ("set_issue_frames_for_face", "set_issue_frames_by_face",
                          "set_dropped_frames", "update_drop_frame_button_label"):

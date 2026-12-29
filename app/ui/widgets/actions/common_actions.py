@@ -266,7 +266,8 @@ def update_parameter(
     )
     # Only live edits enter the queue overlay; widget restoration is batch-suppressed.
     if (
-        main_window.video_processor.processing
+        main_window.video_processor is not None
+        and main_window.video_processor.processing
         and main_window.job_progress_dialog is not None
         and not main_window._batch_update_in_progress
         and parameter_value != old_parameter_value

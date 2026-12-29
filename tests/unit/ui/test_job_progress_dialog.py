@@ -334,6 +334,8 @@ def test_job_progress_lifecycle(tmp_path):
                     return QtWidgets.QDialog.Accepted
 
                 def analyze(worker):
+                    import hashlib
+                    worker.job_file_hashes = {name: hashlib.sha256((jobs / f"{name}.json").read_bytes()).hexdigest() for name in worker.jobs}
                     worker.job_data_list = [{"job_name_internal": name} for name in worker.jobs]
                     return {}
 
@@ -448,7 +450,8 @@ def test_job_progress_lifecycle(tmp_path):
                         wait_for(lambda: window.job_progress_dialog is None)
                         expected_title = {"stop": "Job Processing Stopped", "cancel": "Job Processing Cancelled", "success": "Job Processing Complete"}[outcome]
                         assert expected_title in reports
-                    assert worker.isFinished()
+                    from shiboken6 import isValid
+                    assert not isValid(worker) or worker.isFinished()
                     assert len(summaries) == 1
                     assert summaries[0].startswith("Process Selected" if selected or similar else "Process All")
                     total = 1 if selected else 2

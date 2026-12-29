@@ -82,12 +82,15 @@ def test_save_default_jobs_preserve_configuration_and_use_distinct_media(
         "markers": {"10": {"parameters": {"face": {"strength": 75}}}},
     }
     monkeypatch.setattr(
-        job_manager_actions, "_serialize_job_data", lambda mw: copy.deepcopy(workspace)
+        job_manager_actions, "_serialize_job_data", lambda mw, *, assigned_embeddings_only: copy.deepcopy(workspace)
     )
     main_window = SimpleNamespace(
         project_root_path=tmp_path,
         control={"ClusterOutputBySourceToggle": cluster_enabled},
     )
+    capture = MagicMock()
+    capture.get.side_effect = [120, 30.0]
+    monkeypatch.setattr(job_manager_actions.cv2, "VideoCapture", lambda: capture)
     jobs_dir = job_manager_actions.get_jobs_dir(main_window)
     existing_job = jobs_dir / "sample.json"
     existing_job.write_text("existing job", encoding="utf-8")
@@ -104,7 +107,9 @@ def test_save_default_jobs_preserve_configuration_and_use_distinct_media(
     for suffix, media in enumerate(media_items, 1):
         data = json.loads((jobs_dir / f"sample_{suffix}.json").read_text())
         assert data["target_medias_data"] == [
-            {"media_id": media.media_id, "media_path": media.media_path}
+            {"media_id": media.media_id, "media_path": media.media_path,
+             "frame_count": 1 if media.media_id == "image" else 120,
+             "fps": 0.0 if media.media_id == "image" else 30.0}
         ]
         assert data["selected_media_id"] == media.media_id
         for key in ("target_faces_data", "control", "markers"):
@@ -131,7 +136,7 @@ def test_save_job_reads_dialog_overrides_in_save_layer(
         project_root_path=tmp_path,
         control={"ClusterOutputBySourceToggle": not restore_face},
     )
-    monkeypatch.setattr(actions, "_serialize_job_data", lambda mw: copy.deepcopy(workspace))
+    monkeypatch.setattr(actions, "_serialize_job_data", lambda mw, *, assigned_embeddings_only: copy.deepcopy(workspace))
     dialog = SimpleNamespace(
         job_name="Saved job",
         use_job_name_for_output=use_job_name,
@@ -139,11 +144,16 @@ def test_save_job_reads_dialog_overrides_in_save_layer(
         restore_selected_face=restore_face,
     )
 
+    capture = MagicMock()
+    capture.get.side_effect = [120, 30.0]
+    monkeypatch.setattr(actions.cv2, "VideoCapture", lambda: capture)
+    monkeypatch.setattr(actions.common_widget_actions, "create_and_show_toast_message", MagicMock())
     actions.save_job(mw, dialog)
 
     saved = json.loads((tmp_path / "jobs" / "Saved job.json").read_text())
     assert saved == {
         **workspace,
+        "target_medias_data": [{"media_id": "saved", "media_path": "saved.mp4", "frame_count": 120, "fps": 30.0}],
         "use_job_name_for_output": use_job_name,
         "output_file_name": dialog.output_file_name,
         "restore_selected_face": restore_face,
@@ -777,6 +787,8 @@ def test_job_embeddings_preserve_kv_map_list_and_tabs(tmp_path, monkeypatch):
             {"filename": "tab1.json", "embeddings": {"e1": emb_tab1}},
         ],
         embeddingTabs=None,
+        videoSeekSlider=SimpleNamespace(value=lambda: 0),
+        current_widget_parameters={},
         selected_video_button=None,
         selected_target_face_id=None,
         markers={},
@@ -875,21 +887,25 @@ def test_prompt_job_name_guards_missing_media_path_and_snapshot_spill_cleanup(
     restored: list[dict] = []
     mw_batch = SimpleNamespace(
         workspace_snapshot_before_batch=str(snap_file),
+        job_progress_dialog=MagicMock(), buttonProcessSelected=MagicMock(), buttonProcessAll=MagicMock(),
         job_processor=SimpleNamespace(
             batch_succeeded=True,
             batch_cancelled=False,
+            ui_operation_depth=0, processing_timed_out=False,
             skipped_jobs=[],
             handle_processing_started=lambda: None,
             handle_processing_stopped=lambda: None,
             handle_processing_heartbeat=lambda: None,
         ),
         video_processor=SimpleNamespace(
+            frame_processed_signal=MagicMock(),
             processing_started_signal=SimpleNamespace(disconnect=lambda _f: None),
             processing_stopped_signal=SimpleNamespace(disconnect=lambda _f: None),
             processing_heartbeat_signal=SimpleNamespace(disconnect=lambda _f: None),
         ),
     )
 
+    mw_batch.job_processing_button = mw_batch.buttonProcessAll
     with (
         patch.object(
             job_manager_actions,
@@ -1156,9 +1172,12 @@ def test_batch_keeps_each_jobs_assets_when_saved_ids_overlap(tmp_path):
         jobs=list(jobs),
         skipped_jobs=[],
         _read_job_file=jobs.get,
+        isInterruptionRequested=lambda: False,
+        analysis_started_signal=MagicMock(), analysis_result_signal=MagicMock(),
         _embedding_signature=jma.JobProcessor._embedding_signature,
     )
 
+    processor._iter_checked_jobs = lambda: jma.JobProcessor._iter_checked_jobs(processor)
     master = jma.JobProcessor._analyze_job_batch(processor)
     first, second, repeated = processor.job_data_list
     assert not processor.skipped_jobs
@@ -1220,7 +1239,7 @@ def test_recovered_batch_loads_only_assets_needed_by_remaining_jobs(legacy_asset
         master_assets_loaded_event=threading.Event(),
         load_master_assets_signal=MagicMock(),
         MASTER_ASSETS_LOAD_TIMEOUT=1,
-        recovered_batch=snapshot,
+        recovered_batch=snapshot, skipped_jobs=[], queue_ready_signal=MagicMock(),
     )
 
     def stop_after_load(_assets):
@@ -1398,6 +1417,11 @@ def test_job_processor_continues_without_archiving_failed_or_edited_jobs(
         job_failed_signal=MagicMock(),
         job_completed_signal=MagicMock(),
         all_jobs_done_signal=MagicMock(),
+        queue_ready_signal=MagicMock(),
+        job_started_signal=MagicMock(), job_skipped_signal=MagicMock(),
+        stop_requested_event=threading.Event(), skip_requested_event=threading.Event(),
+        stop_on_job_errors_event=threading.Event(), stop_after_current_event=threading.Event(),
+        render_limit_reached_event=threading.Event(), processing_limit=(False, 100),
         _analyze_job_batch=MagicMock(return_value={}),
         _finish_recovery_batch=MagicMock(),
         MASTER_ASSETS_LOAD_TIMEOUT=0,
@@ -1429,6 +1453,8 @@ def test_job_processor_continues_without_archiving_failed_or_edited_jobs(
             return True
         vp.last_recording_incomplete = failure == "incomplete"
         vp.last_processing_error = "encoder failed" if failure == "encoder" else None
+        if vp.last_processing_error:
+            state.job_failed_signal.emit(name, vp.last_processing_error)
         return False
 
     state.load_master_assets_signal.emit.side_effect = load_assets
@@ -1451,10 +1477,14 @@ def test_job_processor_continues_without_archiving_failed_or_edited_jobs(
         state.load_job_settings_signal.emit.assert_not_called()
         assert not processed and not state.batch_succeeded
         return
-    state.job_failed_signal.emit.assert_not_called()
+    if failure == "edited":
+        state.job_failed_signal.emit.assert_not_called()
+    else:
+        state.job_failed_signal.emit.assert_called_once()
+        state.job_skipped_signal.emit.assert_called_once_with("first")
     assert processed == (["second"] if failure == "settings" else jobs)
     assert (
-        state.batch_succeeded
+        state.batch_succeeded == (failure == "edited")
         and first.is_file()
         and (completed_dir / second.name).is_file()
     )
@@ -1615,6 +1645,8 @@ def test_serialize_job_data_dedups_shared_kv_and_skips_empty_sentinels(
         },
         embedding_tab_states=[],
         embeddingTabs=None,
+        videoSeekSlider=SimpleNamespace(value=lambda: 0),
+        current_widget_parameters={},
         markers={},
         issue_frames_by_face={},
         dropped_frames=set(),

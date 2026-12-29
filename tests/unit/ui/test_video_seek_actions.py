@@ -1,5 +1,3 @@
-import ast
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -8,15 +6,10 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 @pytest.fixture
 def thumbnail_track():
-    source = Path("app/ui/widgets/actions/video_seek_actions.py")
-    track_class = next(
-        node for node in ast.parse(source.read_text(encoding="utf-8")).body
-        if isinstance(node, ast.ClassDef) and node.name == "ThumbnailTrackWidget"
-    )
-    namespace = dict(QtCore=QtCore, QtGui=QtGui, QtWidgets=QtWidgets)
-    exec(compile(ast.Module(body=[track_class], type_ignores=[]), str(source), "exec"), namespace)
+    from app.ui.widgets.actions.video_seek_actions import ThumbnailTrackWidget
+
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    track = namespace["ThumbnailTrackWidget"]()
+    track = ThumbnailTrackWidget()
     track.main_window = SimpleNamespace(
         control={}, video_processor=SimpleNamespace(media_path="original.mp4")
     )

@@ -306,7 +306,7 @@ def test_resumed_segment_audio_includes_last_frame(tmp_path, monkeypatch, end_fr
         lambda *args, **kwargs: (True, np.zeros((2, 2, 3), dtype=np.uint8)),
     )
     processor = SimpleNamespace(
-        current_segment_index=-1, segments_to_process=[(9, end_frame)],
+        current_segment_index=-1, segments_to_process=[(9, end_frame)], segment_checkpoint=None,
         media_capture=MagicMock(), media_rotation=0,
         _get_target_input_height=lambda: 2,
         main_window=SimpleNamespace(videoSeekSlider=MagicMock(), parameters={}, control={}),

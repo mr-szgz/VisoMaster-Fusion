@@ -2196,6 +2196,10 @@ def record_video(main_window: "MainWindow", checked: bool):
     # Check if Batch processing
     is_batch_processing = getattr(main_window, "is_batch_processing", False)
 
+    # The job processor stops the failed recording immediately after unchecking.
+    if not checked and job_mgr_flag and getattr(video_processor, "last_processing_error", None):
+        return
+
     if checked and job_mgr_flag:
         job = getattr(main_window, "job_processor", None)
         cancelled = getattr(job, "cancel_requested_event", None)
@@ -3170,15 +3174,20 @@ def process_batch_images(main_window: "MainWindow", process_all_faces: bool):
         )
         return
 
+    saved_current_parameters = None
+    if process_all_faces and main_window.current_widget_parameters is not None:
+        saved_current_parameters = main_window.current_widget_parameters.copy()
+
     # Get the currently selected source faces and embeddings (for both modes)
     from app.ui.widgets.actions import list_view_actions
 
     saved_input_faces = [
         face for face in main_window.input_faces.values() if face.isChecked()
     ]
+    all_embeddings = list_view_actions.get_all_merged_embeddings(main_window)
     saved_embeddings = [
         embed
-        for embed in list_view_actions.get_all_merged_embeddings(main_window).values()
+        for embed in all_embeddings.values()
         if embed.isChecked()
     ]
 
@@ -3488,7 +3497,7 @@ def process_batch_images(main_window: "MainWindow", process_all_faces: bool):
                         for embedding_id in face.assigned_merged_embeddings
                     )
                     embedding_names = [
-                        main_window.merged_embeddings[embedding_id].embedding_name
+                        all_embeddings[embedding_id].embedding_name
                         for embedding_id in embedding_ids
                     ]
                 progress_dialog.set_media_properties(

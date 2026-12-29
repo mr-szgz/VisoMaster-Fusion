@@ -622,7 +622,6 @@ def _load_job_target_faces_and_params(main_window: "MainWindow", data: dict):
 
             # Load assigned merged embeddings
             target_face_obj.assigned_merged_embeddings.clear()
-            embed_buttons = list_view_actions.get_all_merged_embeddings(main_window)
             for assigned_id in target_face_data.get("assigned_merged_embeddings", []):
                 if assigned_id in all_embeddings:
                     target_face_obj.assigned_merged_embeddings[assigned_id] = (
@@ -739,7 +738,7 @@ def _load_job_controls_and_state(
         sanitized_control.pop(key, None)
     # Keep the provider that actually initialized the loaders, including a platform fallback.
     sanitized_control.pop("ProvidersPrioritySelection", None)
-    if is_batch_load:
+    if is_batch_load and "KeepControlsToggle" in main_window.control:
         sanitized_control["KeepControlsToggle"] = main_window.control["KeepControlsToggle"]
     main_window.control.update(sanitized_control)
 
@@ -1395,9 +1394,6 @@ def _restore_workspace_from_snapshot(
 
         progress_dialog.update_progress(4, total_steps, steps[3])
         _load_job_embeddings(main_window, data)
-        list_view_actions.restore_embedding_tabs_state(
-            main_window, data["embedding_tabs_state"]
-        )
 
         progress_dialog.update_progress(5, total_steps, steps[4])
         _load_job_target_faces_and_params(main_window, data)
@@ -1715,7 +1711,6 @@ def _serialize_job_data(
         "face_sets": face_set_actions.get_state(main_window),
     }
     if not assigned_embeddings_only:
-        workspace_data["embedding_tabs_state"] = list_view_actions.get_embedding_tabs_state(main_window)
         workspace_data["current_frame"] = main_window.videoSeekSlider.value()
         workspace_data["current_widget_parameters"] = convert_parameters_to_job_type(
             main_window, main_window.current_widget_parameters, dict
@@ -2530,7 +2525,7 @@ def load_job_settings(main_window: "MainWindow", job_data: dict):
         main_window.cur_selected_target_face_button = None
         restore_selected_face = (
             job_data["restore_selected_face"] if "restore_selected_face" in job_data
-            else job_data["control"]["ClusterOutputBySourceToggle"]
+            else job_data.get("control", {}).get("ClusterOutputBySourceToggle", True)
         )
         if main_window.target_faces and (restoring or restore_selected_face or main_window.control["KeepControlsToggle"]):
             saved_face_id = job_data.get("selected_target_face_id")
@@ -3162,6 +3157,7 @@ class JobProcessor(QThread):
     stop_processing_signal = Signal(bool)
 
     # --- Signals for reporting ---
+    all_jobs_done_signal = Signal()
     job_completed_signal = Signal(str)
     job_skipped_signal = Signal(str)
     job_failed_signal = Signal(str, str)
@@ -4015,7 +4011,6 @@ class JobProcessor(QThread):
             self.skip_requested_event.clear()
             self.error_skip_requested = False
             self.job_started_signal.emit(job_name, job_index)
-            job_failed = False
             print(f"[INFO] Beginning processing on job: {job_name}")
 
             # --- 3a. Load lightweight settings for this job ---
@@ -4032,7 +4027,7 @@ class JobProcessor(QThread):
                         f"[INFO] Batch cancelled while waiting settings load for '{job_name}'."
                     )
                     break
-                self.job_settings_load_error = "Timed out loading job settings."
+                self.job_settings_load_error = f"Timeout waiting for job settings '{job_name}' to load."
 
             if self.cancel_requested_event.is_set():
                 break
@@ -4065,21 +4060,19 @@ class JobProcessor(QThread):
                 succeeded = finish_batch_item(job_name)
             if self.stop_requested_event.is_set():
                 break
-            if (incomplete or not succeeded) and not self.skip_requested_event.is_set():
+            if incomplete or not succeeded:
                 had_job_errors = True
+            if (incomplete or not succeeded) and (self.error_skip_requested or not self.skip_requested_event.is_set()):
                 error = item_error or ("incomplete video" if incomplete else "Video processing failed.")
-                self.job_failed_signal.emit(job_name, error)
-                self.skipped_jobs.append(f"{job_name}: {error}")
+                if self.job_settings_load_error or incomplete:
+                    self.job_failed_signal.emit(job_name, error)
                 if self.stop_on_job_errors_event.is_set():
                     break
+                self.skipped_jobs.append(f"{job_name}: {error}")
                 self.job_skipped_signal.emit(job_name)
             elif self.skip_requested_event.is_set():
                 self.skipped_jobs.append(f"{job_name}: Skipped by user")
                 self.job_skipped_signal.emit(job_name)
-            elif not succeeded:
-                error = item_error or "Video processing failed."
-                print(f"[ERROR] Job '{job_name}': {error} Continuing the batch.")
-                self.skipped_jobs.append(f"{job_name}: {error}")
             else:
                 print(f"[INFO] Processing finished for job: {self.current_job_name}")
 

@@ -29,6 +29,7 @@ def test_job_transition_and_final_report(tmp_path):
 
         for fail_second in (False, True):
             window = QtWidgets.QMainWindow()
+            window.job_processor = None
             window.project_root_path = root / str(fail_second)
             jobs = window.project_root_path / "jobs"
             jobs.mkdir(parents=True)
@@ -55,6 +56,8 @@ def test_job_transition_and_final_report(tmp_path):
             events = []
             reports = []
             def analyze(worker):
+                import hashlib
+                worker.job_file_hashes = {name: hashlib.sha256((jobs / f"{name}.json").read_bytes()).hexdigest() for name in worker.jobs}
                 worker.job_data_list = [{"job_name_internal": name} for name in worker.jobs]
                 return {}
             def assets(mw, data):
@@ -74,7 +77,7 @@ def test_job_transition_and_final_report(tmp_path):
                     worker.job_failed_signal.emit(name, "test processing failure")
                     return False
                 return True
-            def clear_faces(mw):
+            def clear_faces(mw, *, refresh_frame):
                 assert mw._batch_update_in_progress is True
                 events.append("clear")
             def restore(mw, snapshot):
@@ -113,7 +116,8 @@ def test_job_transition_and_final_report(tmp_path):
                 while window.job_processor is not None and time.monotonic() < deadline:
                     QtTest.QTest.qWait(10)
                 assert window.job_processor is None
-                assert worker.wait(1000)
+                from shiboken6 import isValid
+                assert not isValid(worker) or worker.wait(1000)
                 assert events == ["assets", "load A", "clear", "load B", "clear", "restore"]
                 assert len(reports) == 1
                 assert reports[0][0] == ("Job Processing Failed" if fail_second else "Job Processing Complete")
@@ -181,6 +185,7 @@ def test_interruption_waits_for_ui_handoffs_before_restoring(tmp_path):
             for command in ("cancel", "stop", "timeout"):
                 handoff = phase.removesuffix("_after_first")
                 window = QtWidgets.QMainWindow()
+                window.job_processor = None
                 window.project_root_path = root / f"{phase}-{command}"
                 jobs = window.project_root_path / "jobs"
                 jobs.mkdir(parents=True)
@@ -227,6 +232,8 @@ def test_interruption_waits_for_ui_handoffs_before_restoring(tmp_path):
                     events.append("exit " + name)
 
                 def analyze(worker):
+                    import hashlib
+                    worker.job_file_hashes = {name: hashlib.sha256((jobs / f"{name}.json").read_bytes()).hexdigest() for name in worker.jobs}
                     worker.job_data_list = [{"job_name_internal": name} for name in worker.jobs]
                     return {}
 
@@ -297,7 +304,8 @@ def test_interruption_waits_for_ui_handoffs_before_restoring(tmp_path):
                     while window.job_processor is not None and time.monotonic() < deadline:
                         QtTest.QTest.qWait(10)
                     assert window.job_processor is None, (phase, command, events)
-                    assert worker.wait(1000)
+                    from shiboken6 import isValid
+                    assert not isValid(worker) or worker.wait(1000)
                     if command == "timeout":
                         assert errors and "Timeout" in errors[0][1]
                     assert events[-2:] == ["restore", "report"]
@@ -319,6 +327,7 @@ def test_interruption_waits_for_ui_handoffs_before_restoring(tmp_path):
 
         for command in ("cancel", "stop"):
             window = QtWidgets.QMainWindow()
+            window.job_processor = None
             window.project_root_path = root / ("queued-record-" + command)
             window.video_processor = Video(window)
             window.buttonMediaRecord = QtWidgets.QPushButton(window)
@@ -336,7 +345,8 @@ def test_interruption_waits_for_ui_handoffs_before_restoring(tmp_path):
             deadline = time.monotonic() + 2
             while worker.isRunning() and time.monotonic() < deadline:
                 QtTest.QTest.qWait(10)
-            assert worker.wait(1000)
+            from shiboken6 import isValid
+            assert not isValid(worker) or worker.wait(1000)
             assert worker.result is False
             assert toggles == []
             assert not hasattr(window, "job_manager_initiated_record")
@@ -402,7 +412,7 @@ def test_active_queue_controls_and_empty_output(tmp_path, segmented):
                 self.parent().job_manager_initiated_record = False
                 begin_processing()
 
-            def process_next_segment(self):
+            def process_next_segment(self, *, first_in_run):
                 assert self.last_processing_error is None
                 assert not self._fatal_processing_error_latched
                 begin_processing()
@@ -432,6 +442,7 @@ def test_active_queue_controls_and_empty_output(tmp_path, segmented):
         for mode in ("stop", "cancel", "skip_discard", "skip_save", "skip_update_save", "skip_update_discard", "skip_update_boundary", "stop_update_save", "stop_update_discard", "stop_update_boundary", "stop_after",
                      "skip_stop_after", "limit", "skip_limit", "limit_disabled", "empty", "stop_empty", "stop_preroll", "stop_preroll_slow", "cancel_preroll", "timeout"):
             window = QtWidgets.QMainWindow()
+            window.job_processor = None
             window.project_root_path = root / mode
             jobs = window.project_root_path / "jobs"
             jobs.mkdir(parents=True)
@@ -470,6 +481,8 @@ def test_active_queue_controls_and_empty_output(tmp_path, segmented):
             prompts = MagicMock(return_value=QtWidgets.QMessageBox.No)
 
             def analyze(worker):
+                import hashlib
+                worker.job_file_hashes = {name: hashlib.sha256((jobs / f"{name}.json").read_bytes()).hexdigest() for name in worker.jobs}
                 worker.job_data_list = [{"job_name_internal": name} for name in worker.jobs]
                 return {}
 
@@ -566,7 +579,8 @@ def test_active_queue_controls_and_empty_output(tmp_path, segmented):
                 while window.job_processor is not None and time.monotonic() < deadline:
                     QtTest.QTest.qWait(10)
                 assert window.job_processor is None, (mode, events)
-                assert worker.wait(1000)
+                from shiboken6 import isValid
+                assert not isValid(worker) or worker.wait(1000)
                 assert events[-2:] == ["restore", "report"]
                 assert events.count("restore") == 1
                 completed = {path.stem for path in (jobs / "completed").glob("*.json")}

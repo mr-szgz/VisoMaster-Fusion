@@ -91,6 +91,7 @@ def video_actions_env():
         "app.ui.widgets.actions.graphics_view_actions": _stub(
             "app.ui.widgets.actions.graphics_view_actions"
         ),
+        "app.ui.widgets.actions.list_view_actions": _stub("app.ui.widgets.actions.list_view_actions"),
         "app.ui.widgets.actions.layout_actions": _stub(
             "app.ui.widgets.actions.layout_actions"
         ),
@@ -162,6 +163,7 @@ def video_actions_env():
         video_control_actions.card_actions.find_target_faces = MagicMock()
         video_control_actions.cv2.VideoCapture = MagicMock()
 
+        stubbed_modules["app.ui.widgets.actions.list_view_actions"].get_all_merged_embeddings = lambda window: window.merged_embeddings
         yield SimpleNamespace(
             module=video_control_actions,
             common_widget_actions=common_widget_actions,
@@ -1800,8 +1802,8 @@ def test_process_batch_images_mixed_batch_uses_report_counts_for_progress(
         video_actions_env.module, "get_video_rotation", lambda *_args: 0
     )
     monkeypatch.setattr(
-        video_actions_env.module.cv2,
-        "VideoCapture",
+        video_actions_env.module.misc_helpers,
+        "open_video_capture",
         lambda *_args, **_kwargs: _FakeCapture(),
     )
     monkeypatch.setattr(
@@ -1884,7 +1886,7 @@ def test_process_batch_images_mixed_batch_uses_report_counts_for_progress(
     )
     stopped_after_image = stop_after_completion and not image_fails
     expected_thumbnail_states = [("E:/media/image_1.png", "image", 0)]
-    if not stopped_after_image:
+    if not stopped_after_image and first_frame_ok:
         expected_thumbnail_states.append(("E:/media/video_1.mp4", "video", 9))
     expected_thumbnail_states.append(
         (None, None, 0) if remove_completed and not image_fails
@@ -1915,7 +1917,7 @@ def test_process_batch_images_mixed_batch_uses_report_counts_for_progress(
     assert progress_dialog.runtime_label.text() in message
     assert progress_dialog.value_calls[-1] == (1000 if stopped_after_image else 2000)
     assert progress_dialog.progress_bar.maximum() == 2000
-    if not stopped_after_image:
+    if not stopped_after_image and first_frame_ok:
         # One finished image plus half of the second item is 75% of the batch.
         assert 1500 in progress_dialog.value_calls
     assert main_window.targetVideosList.count() == (
@@ -1934,6 +1936,7 @@ def test_process_batch_images_mixed_batch_uses_report_counts_for_progress(
     ]
     if not stopped_after_image:
         expected_labels.append("Processing Media (2/2)")
+    if not stopped_after_image and first_frame_ok:
         expected_labels.append("Processing Media (2/2)")
     assert labels == expected_labels + ["Batch Selected"]
     main_window.batchallImageButton.setText.assert_not_called()
@@ -2030,9 +2033,9 @@ def test_process_batch_images_stop_or_cancel_video_ends_batch(
     original_capture = _FakeCapture()
     original_capture.get = lambda prop: {"frame_count": 100, "fps": 60}[prop]
     monkeypatch.setattr(
-        video_actions_env.module.cv2,
-        "VideoCapture",
-        lambda path: original_capture if path == "E:/media/original.mp4" else _FakeCapture(),
+        video_actions_env.module.misc_helpers,
+        "open_video_capture",
+        lambda path, **kwargs: original_capture if path == "E:/media/original.mp4" else _FakeCapture(),
     )
     monkeypatch.setattr(
         video_actions_env.module.cv2,

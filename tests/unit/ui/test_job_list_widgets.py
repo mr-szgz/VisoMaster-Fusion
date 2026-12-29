@@ -205,7 +205,9 @@ def test_job_list_widgets_with_real_qt(tmp_path):
         functions = [n for n in ast.parse(source.read_text(encoding="utf-8")).body
                      if isinstance(n, ast.FunctionDef) and n.name in ("save_job_workspace", "edit_job")]
         from typing import Optional
+        from app.ui.widgets.actions import video_control_actions, save_load_actions
         namespace.update(
+            video_control_actions=video_control_actions, save_load_actions=save_load_actions,
             json=json, Path=Path, Optional=Optional, Qt=QtCore.Qt,
             JobQueueListWidgetItem=widgets.JobQueueListWidgetItem,
             widget_components=SimpleNamespace(SaveJobDialog=Dialog, TargetMediaCardButton=object),

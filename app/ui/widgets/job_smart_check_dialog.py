@@ -57,6 +57,7 @@ class JobSmartCheckWorker(JobProcessor):
         QtCore.QThread.__init__(self, parent)
         self.jobs_dir = main_window.project_root_path / "jobs"
         self.jobs = jobs
+        self.job_file_hashes = {}
         self.worker_count = worker_count
         self.skipped_jobs = []
         self.stop_on_job_errors_event = Event()
@@ -563,9 +564,10 @@ class JobSmartCheckDialog(QtWidgets.QDialog):
             self.done(QtWidgets.QDialog.Rejected)
             return
         assets = self.worker.master_data
+        input_faces = {face_id for job in self.worker.job_data_list for face_id in job.get("input_faces_data", {})}
         self.assets_label.setText(
             f"Media: {len(assets['target_medias_data'])}   "
-            f"Input faces: {len(assets['input_faces_data'])}   "
+            f"Input faces: {len(input_faces)}   "
             f"Embeddings: {len(assets['embeddings_data'])}"
         )
         self.status_label.setText(

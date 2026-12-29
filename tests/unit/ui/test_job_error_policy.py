@@ -3,7 +3,7 @@
 import ast
 import os
 from pathlib import Path
-import shutil
+import hashlib
 import threading
 import json
 from types import SimpleNamespace, MethodType
@@ -15,14 +15,10 @@ import pytest
 @pytest.mark.parametrize("stop_on_error", [False, True])
 @pytest.mark.parametrize("failure", ["render", "watchdog", "settings", "move"])
 @pytest.mark.parametrize("interrupt", [None, "stop", "cancel", "after_current", "limit", "skip"])
-def test_error_policy_preserves_queue_controls(tmp_path, stop_on_error, failure, interrupt):
-    source = Path("app/ui/widgets/actions/job_manager_actions.py")
-    cls = next(node for node in ast.parse(source.read_text(encoding="utf-8")).body
-               if isinstance(node, ast.ClassDef) and node.name == "JobProcessor")
-    method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "run")
-    namespace = {"os": os, "shutil": MagicMock()}
-    namespace["shutil"].move.side_effect = shutil.move
-    exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), "exec"), namespace)
+def test_error_policy_preserves_queue_controls(tmp_path, monkeypatch, stop_on_error, failure, interrupt):
+    from app.ui.widgets.actions.job_manager_actions import JobProcessor
+    from app.processors.video_utils import job_recovery_queue
+
     worker = MagicMock()
     worker.jobs = ["A", "B", "C"]
     worker.jobs_dir = tmp_path
@@ -31,6 +27,9 @@ def test_error_policy_preserves_queue_controls(tmp_path, stop_on_error, failure,
     for name in worker.jobs:
         (tmp_path / f"{name}.json").write_text("{}")
     worker.job_data_list = [{"job_name_internal": name} for name in worker.jobs]
+    worker.recovery_state = None
+    worker.pending_recovery_snapshot = None
+    worker.job_file_hashes = {name: hashlib.sha256((tmp_path / f"{name}.json").read_bytes()).hexdigest() for name in worker.jobs}
     worker.skipped_jobs = []
     worker.batch_stopped = False
     worker.processing_timed_out = False
@@ -63,16 +62,18 @@ def test_error_policy_preserves_queue_controls(tmp_path, stop_on_error, failure,
             return False
         return True
 
-    def move(src, dest):
+    archive = job_recovery_queue.archive_completed_job
+
+    def move(src, dest, digest):
         if Path(src).stem == "A" and failure == "move":
             raise OSError("move failed")
-        shutil.move(src, dest)
+        return archive(src, dest, digest)
 
-    namespace["shutil"].move.side_effect = move
+    monkeypatch.setattr(job_recovery_queue, "archive_completed_job", move)
     worker.load_job_settings_signal.emit.side_effect = load
     worker._trigger_and_wait_for_processing.side_effect = process
     worker.clear_job_settings_signal.emit.side_effect = lambda: cleared.append(worker.current_job_name)
-    namespace["run"](worker)
+    JobProcessor._run_batch(worker)
 
     stopped = stop_on_error or interrupt in ("stop", "cancel", "after_current")
     if interrupt == "skip":
@@ -147,6 +148,8 @@ def test_render_error_uses_manual_skip_options(tmp_path, save, update, segments,
     handler.decorator_list = []
     exec(compile(ast.Module(body=[handler], type_ignores=[]), str(vp_source), "exec"), namespace)
     video.main_window = window
+    video.last_recording_incomplete = False
+    video._finalizing_depth = 0
     video._fatal_processing_error_latched = False
     namespace["_handle_fatal_processing_error"](video, "inference failed")
 

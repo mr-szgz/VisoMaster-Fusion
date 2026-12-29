@@ -329,7 +329,6 @@ def test_batch_snapshot_restores_embedding_tabs_and_assignments(window, monkeypa
     card_actions.clear_merged_embeddings(w)
     lva.reset_embedding_tabs(w)
     jobs._load_job_embeddings(w, snapshot)
-    lva.restore_embedding_tabs_state(w, snapshot["embedding_tabs_state"])
 
     def add_face(window, cropped_face, embedding_store, pixmap, face_id):
         window.target_faces[face_id] = SimpleNamespace(
