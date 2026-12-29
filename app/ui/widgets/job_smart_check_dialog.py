@@ -2,6 +2,7 @@ import json
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from threading import Event
 
 import cv2
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -58,6 +59,7 @@ class JobSmartCheckWorker(JobProcessor):
         self.jobs = jobs
         self.worker_count = worker_count
         self.skipped_jobs = []
+        self.stop_on_job_errors_event = Event()
 
     def check_job(self, job_name):
         data = self._read_job_file(job_name)

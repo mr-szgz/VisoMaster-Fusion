@@ -50,3 +50,4 @@ profiles/face_editor/
 temp_files/
 benchmark/
 crash_logs/
+.agents
